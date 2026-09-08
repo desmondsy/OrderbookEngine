@@ -3,7 +3,7 @@ package Simulation;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
@@ -24,7 +24,7 @@ public class EventProbabilitiesLoader {
                 break;
         }
 
-        Map<Event, Double> eventProbabilities = new HashMap<>();
+        Map<Event, Double> eventProbabilities = new LinkedHashMap<>(); // LinkedHashMap preserves insertion order, making pickEvent deterministic for a given seed
 
         Properties properties = new Properties();
         try (InputStream input = EventProbabilitiesLoader.class.getClassLoader().getResourceAsStream(propertiesFileName)) {

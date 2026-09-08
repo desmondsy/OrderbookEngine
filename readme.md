@@ -29,9 +29,9 @@ Simulator implementation:
 
 To run:
 
-1. Install maven
-2. Run `mvn clean install -DskipTests assembly:single` to create an all in one jar.
-3. Run `java -jar target/OrderbookEngine-1.0-SNAPSHOT-jar-with-dependencies.jar simulationConfig.properties 123`. The first argument is the config file which can be found in `src/main/resources`, and the second argument is a random seed value for the Random class. The defaults are simulationConfig.properties and 123 if no arguments are specified.
+1. No install needed - the Gradle wrapper is committed. On Windows use `gradlew.bat` instead of `./gradlew`.
+2. Run `./gradlew build` to compile, run all tests, and create an all in one jar. Run `./gradlew test` for tests only.
+3. Run `java -jar build/libs/OrderbookEngine-1.0-SNAPSHOT-all.jar simulationConfig.properties 123`. The first argument is the config file which can be found in `src/main/resources`, and the second argument is a random seed value for the Random class. The defaults are simulationConfig.properties and 123 if no arguments are specified.
 4. A log file will be generated for each run, located in `logs/`.
 
 TODO:

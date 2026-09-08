@@ -19,12 +19,12 @@ public class SimulationTest {
 
         simulator.run();
 
-        // may produce different results...
-        Assertions.assertEquals(ob.getTotalBidSize(), 23892);
-        Assertions.assertEquals(ob.getTotalAskSize(), 41517);
-        Assertions.assertEquals(ob.getBestAsk(), 99);
-        Assertions.assertEquals(ob.getBestBid(), 98);
-        Assertions.assertEquals(ob.getBestAskSize(), 533);
-        Assertions.assertEquals(ob.getBestBidSize(), 111);
+        // values are deterministic for this seed (event probabilities map is a LinkedHashMap)
+        Assertions.assertEquals(28065, ob.getTotalBidSize());
+        Assertions.assertEquals(43584, ob.getTotalAskSize());
+        Assertions.assertEquals(98, ob.getBestAsk());
+        Assertions.assertEquals(97, ob.getBestBid());
+        Assertions.assertEquals(36, ob.getBestAskSize());
+        Assertions.assertEquals(11903, ob.getBestBidSize());
     }
 }
