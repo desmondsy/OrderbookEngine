@@ -1,6 +1,5 @@
 package Simulation;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.LinkedHashMap;
@@ -9,20 +8,12 @@ import java.util.Properties;
 
 public class EventProbabilitiesLoader {
 
-    public static Map<Event, Double> createEventProbabilitiesMap(String eventProbabilitiesStyle) {
-        String propertiesFileName;
-        switch (eventProbabilitiesStyle)
-        {
-            case "uptrend":
-                propertiesFileName = "eventProbabilitiesUptrendBias.properties";
-                break;
-            case "downtrend":
-                propertiesFileName = "eventProbabilitiesDowntrendBias.properties";
-                break;
-            default:
-                propertiesFileName = "eventProbabilitiesDefault.properties";
-                break;
-        }
+    /**
+     * Loads the event TYPE mix (passive/aggressive/cancel/mod weights). Direction and price of
+     * each order are decided by the OrderFlowGenerator, not by these probabilities.
+     */
+    public static Map<Event, Double> createEventProbabilitiesMap() {
+        String propertiesFileName = "eventProbabilitiesDefault.properties";
 
         Map<Event, Double> eventProbabilities = new LinkedHashMap<>(); // LinkedHashMap preserves insertion order, making pickEvent deterministic for a given seed
 
@@ -48,7 +39,7 @@ public class EventProbabilitiesLoader {
                 eventProbabilities.put(event, probability);
             }
         }
-        System.out.println(sum);
+
         if (sum != 1.0d)
         {
             throw new RuntimeException("eventProbabilities do not sum to 1.");

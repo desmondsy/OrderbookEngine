@@ -19,12 +19,12 @@ public class SimulationTest {
 
         simulator.run();
 
-        // values are deterministic for this seed (event probabilities map is a LinkedHashMap)
-        Assertions.assertEquals(28065, ob.getTotalBidSize());
-        Assertions.assertEquals(43584, ob.getTotalAskSize());
-        Assertions.assertEquals(98, ob.getBestAsk());
-        Assertions.assertEquals(97, ob.getBestBid());
-        Assertions.assertEquals(36, ob.getBestAskSize());
-        Assertions.assertEquals(11903, ob.getBestBidSize());
+        // values are deterministic for this seed (event probabilities map is a LinkedHashMap, fair value process is seeded)
+        Assertions.assertEquals(719, ob.getTotalBidSize());
+        Assertions.assertEquals(8378, ob.getTotalAskSize());
+        Assertions.assertEquals(96.31, ob.getBestAsk(), 1e-9);
+        Assertions.assertEquals(96.3, ob.getBestBid(), 1e-9);
+        Assertions.assertEquals(6, ob.getBestAskSize());
+        Assertions.assertEquals(16, ob.getBestBidSize());
     }
 }

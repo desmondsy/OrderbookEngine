@@ -9,13 +9,15 @@ import java.util.Properties;
 @Getter
 public class SimulationConfig {
     private String matchingEngine;
-    private String eventProbabilitiesStyle;
-    private int bookEventDepth;
     private int initIterations;
     private int iterations;
-    private double bidPriceInit;
-    private double askPriceInit;
     private double tickSize;
+    private double fairValueInit;
+    private double fairValueDriftPerEvent;
+    private double fairValueVolPerEvent;
+    private double informedFlowFraction;
+    private double makerHalfSpread;
+    private double makerPlacementNoise;
     private double proRataFarTouchMinMultiplier; // pro rata order size has to be at least % of far touch
     private double proRataFarTouchMaxMultiplier;
 
@@ -42,30 +44,30 @@ public class SimulationConfig {
 
     private void setValuesFromProperties(Properties properties) {
         this.matchingEngine = properties.getProperty("MATCHING_ENGINE");
-        this.eventProbabilitiesStyle = properties.getProperty("EVENT_PROBABILITIES_STYLE");
-        this.bookEventDepth = Integer.parseInt(properties.getProperty("BOOK_EVENT_DEPTH"));
         this.initIterations = Integer.parseInt(properties.getProperty("INIT_ITERATIONS"));
         this.iterations = Integer.parseInt(properties.getProperty("ITERATIONS"));
-        this.bidPriceInit = Double.parseDouble(properties.getProperty("BID_INIT"));
-        this.askPriceInit = Double.parseDouble(properties.getProperty("ASK_INIT"));
         this.tickSize = Double.parseDouble(properties.getProperty("TICK_SIZE"));
+        this.fairValueInit = Double.parseDouble(properties.getProperty("FAIR_VALUE_INIT"));
+        this.fairValueDriftPerEvent = Double.parseDouble(properties.getProperty("FAIR_VALUE_DRIFT_PER_EVENT"));
+        this.fairValueVolPerEvent = Double.parseDouble(properties.getProperty("FAIR_VALUE_VOL_PER_EVENT"));
+        this.informedFlowFraction = Double.parseDouble(properties.getProperty("INFORMED_FLOW_FRACTION"));
+        this.makerHalfSpread = Double.parseDouble(properties.getProperty("MAKER_HALF_SPREAD"));
+        this.makerPlacementNoise = Double.parseDouble(properties.getProperty("MAKER_PLACEMENT_NOISE"));
         this.proRataFarTouchMinMultiplier = Double.parseDouble(properties.getProperty("PRORATA_FAR_TOUCH_MIN_MULTIPLIER"));
         this.proRataFarTouchMaxMultiplier = Double.parseDouble(properties.getProperty("PRORATA_FAR_TOUCH_MAX_MULTIPLIER"));
     }
 
     private void validateConfig() {
-        if (initIterations <= 0 || iterations <= 0 || bidPriceInit <= 0 || askPriceInit <= 0 || tickSize <= 0) {
+        if (initIterations <= 0 || iterations <= 0 || tickSize <= 0 || fairValueInit <= 0) {
             throw new IllegalArgumentException("Invalid configuration values. Please check the properties file.");
         }
 
-        if (askPriceInit == bidPriceInit)
-        {
-            throw new IllegalArgumentException("bidPriceInit == askPriceInit.");
+        if (fairValueVolPerEvent < 0 || makerHalfSpread <= 0 || makerPlacementNoise < 0) {
+            throw new IllegalArgumentException("Invalid fair value / maker configuration values. Please check the properties file.");
         }
 
-        if (askPriceInit - bidPriceInit < tickSize)
-        {
-            throw new IllegalArgumentException("tickSize is larger than spread.");
+        if (informedFlowFraction < 0 || informedFlowFraction > 1) {
+            throw new IllegalArgumentException("informedFlowFraction must be between 0 and 1.");
         }
 
         if (proRataFarTouchMinMultiplier > 1 || proRataFarTouchMinMultiplier <= 0)
