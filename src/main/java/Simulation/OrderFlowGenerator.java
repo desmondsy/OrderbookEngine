@@ -17,8 +17,23 @@ import java.util.Random;
  * - Cancel/modify target stale quotes (price levels far from fair value) first
  *
  * Reads the book (mid, resting levels) but never mutates it.
+ *
+ * Every decision has a plain method and a {@code ...WithReason} variant that additionally returns a
+ * human-readable explanation. Both delegate to the same private core, so they consume the identical
+ * random sequence — enabling/disabling tracing never changes the simulation outcome.
  */
 public class OrderFlowGenerator {
+
+    /** Decision + human-readable explanation of how it was reached. */
+    public record PriceDecision(double price, String reason) {}
+    public record SideDecision(Side side, String reason) {}
+    public record LevelDecision(Double level, String reason) {}
+
+    // core decision data — the random-consuming logic lives in the private core methods so the
+    // plain and traced paths always draw the same random numbers in the same order (determinism)
+    private record PassiveData(double price, double noise) {}
+    private record AggressiveData(Side side, boolean informed, double fair, double mid) {}
+    private record StaleData(Double level, double weight, double totalWeight, int levelCount) {}
 
     private final Orderbook ob;
     private final FairValueProcess fairValueProcess;
@@ -42,18 +57,45 @@ public class OrderFlowGenerator {
 
     /** Passive quote around fair value: bid below, ask above, plus placement noise. */
     public double passiveOrderPrice(Side side) {
+        return passiveData(side).price();
+    }
+
+    public PriceDecision passiveOrderPriceWithReason(Side side) {
+        PassiveData d = passiveData(side);
+        String sign = side == Side.BUY ? "-" : "+";
+        String reason = String.format("fair %.4f %s halfSpread %.4f %s noise %.4f -> %.2f",
+                fairValueProcess.current(), sign, makerHalfSpread, sign, d.noise(), d.price());
+        return new PriceDecision(d.price(), reason);
+    }
+
+    private PassiveData passiveData(Side side) {
         double noise = random.nextDouble() * makerPlacementNoise;
         double price = side == Side.BUY
                 ? fairValueProcess.current() - makerHalfSpread - noise
                 : fairValueProcess.current() + makerHalfSpread + noise;
-        return roundToTick(price);
+        return new PassiveData(roundToTick(price), noise);
     }
 
     /** Direction for an aggressive order: informed traders trade toward fair value, noise traders random. */
     public Side aggressiveSide() {
+        return aggressiveData().side();
+    }
+
+    public SideDecision aggressiveSideWithReason() {
+        AggressiveData d = aggressiveData();
+        String reason = d.informed()
+                ? String.format("informed flow (fair %.4f %s mid %.4f) -> %s",
+                        d.fair(), d.fair() > d.mid() ? ">" : "<=", d.mid(), d.side())
+                : String.format("noise flow: coin flip -> %s", d.side());
+        return new SideDecision(d.side(), reason);
+    }
+
+    private AggressiveData aggressiveData() {
         boolean informed = random.nextDouble() < informedFlowFraction;
-        boolean buy = informed ? fairValueProcess.current() > midPrice() : random.nextBoolean();
-        return buy ? Side.BUY : Side.SELL;
+        double fair = fairValueProcess.current();
+        double mid = midPrice();
+        boolean buy = informed ? fair > mid : random.nextBoolean();
+        return new AggressiveData(buy ? Side.BUY : Side.SELL, informed, fair, mid);
     }
 
     /** Re-price target for a modified quote: back around fair value. */
@@ -61,14 +103,34 @@ public class OrderFlowGenerator {
         return passiveOrderPrice(side);
     }
 
+    public PriceDecision modPriceWithReason(Side side) {
+        PriceDecision d = passiveOrderPriceWithReason(side);
+        return new PriceDecision(d.price(), "reprice toward fair: " + d.reason());
+    }
+
     /**
      * Price level on the given side to cancel/modify, weighted by distance from fair value —
      * stale quotes (far from fair) are managed first. Returns null if the side has no levels.
      */
     public Double staleLevelOn(Side side) {
+        return staleData(side).level();
+    }
+
+    public LevelDecision staleLevelWithReason(Side side) {
+        StaleData d = staleData(side);
+        if (d.level() == null) {
+            return new LevelDecision(null, "no resting levels on " + side);
+        }
+        String reason = String.format(
+                "stale pick weighted by |level - fair|: chose %.2f (weight %.4f of %.4f over %d levels)",
+                d.level(), d.weight(), d.totalWeight(), d.levelCount());
+        return new LevelDecision(d.level(), reason);
+    }
+
+    private StaleData staleData(Side side) {
         Map<Double, ?> levelMap = side == Side.BUY ? ob.getBuyOrderIds() : ob.getSellOrderIds();
         if (levelMap.isEmpty()) {
-            return null;
+            return new StaleData(null, 0d, 0d, 0);
         }
 
         List<Double> levels = new ArrayList<>(levelMap.keySet());
@@ -79,12 +141,14 @@ public class OrderFlowGenerator {
 
         double r = random.nextDouble() * totalWeight;
         for (double level : levels) {
-            r -= Math.abs(level - fairValueProcess.current()) + tickSize;
+            double weight = Math.abs(level - fairValueProcess.current()) + tickSize;
+            r -= weight;
             if (r <= 0) {
-                return level;
+                return new StaleData(level, weight, totalWeight, levels.size());
             }
         }
-        return levels.get(levels.size() - 1);
+        double last = levels.get(levels.size() - 1);
+        return new StaleData(last, Math.abs(last - fairValueProcess.current()) + tickSize, totalWeight, levels.size());
     }
 
     private double roundToTick(double price) {

@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 public class OrderbookSimulator {
 
@@ -41,6 +42,15 @@ public class OrderbookSimulator {
     private long eventIndex = 0;
     private int lastTradeCount = 0;
     private boolean emitNextSnapshot = false; // sim thread only
+    private Event lastProcessedEvent = null; // sim thread only, for snapshot attribution
+
+    // step-through tracing: emits a per-event EventTrace explanation (UI trace mode).
+    // Trace mode consumes the identical random sequence as plain mode (see OrderFlowGenerator),
+    // so enabling it never changes the simulated outcome.
+    private volatile boolean traceEnabled = false;
+    private volatile Consumer<EventTrace> traceListener = null;
+    private String traceDecision = null; // sim thread only, filled by process methods when traceEnabled
+    private String traceAction = null;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean paused = false;
@@ -138,20 +148,31 @@ public class OrderbookSimulator {
                 break;
             }
 
-            Event event = pickEvent(eventProbabilitiesMap);
-            if (event == null)
+            if (traceEnabled && traceListener != null)
             {
-                logger.error("event is null. Not processing further.");
-                continue;
+                if (!processTracedEvent())
+                {
+                    continue;
+                }
             }
+            else
+            {
+                Event event = pickEvent(eventProbabilitiesMap);
+                if (event == null)
+                {
+                    logger.error("event is null. Not processing further.");
+                    continue;
+                }
 
-            fairValueProcess.step();
-            processEvent(event);
-            eventIndex++;
+                fairValueProcess.step();
+                processEvent(event);
+                lastProcessedEvent = event;
+                eventIndex++;
+            }
 
             if (snapshotListener != null && (emitNextSnapshot || eventIndex % snapshotEveryN == 0))
             {
-                emitSnapshot(event);
+                emitSnapshot(lastProcessedEvent);
                 emitNextSnapshot = false;
 
                 // optional live-mode throttle: slows the sim so events are easy to follow
@@ -248,6 +269,16 @@ public class OrderbookSimulator {
         this.snapshotDepth = Math.max(1, snapshotDepth);
     }
 
+    public void setTraceEnabled(boolean traceEnabled)
+    {
+        this.traceEnabled = traceEnabled;
+    }
+
+    public void setTraceListener(Consumer<EventTrace> traceListener)
+    {
+        this.traceListener = traceListener;
+    }
+
     private void emitSnapshot(Event lastEvent)
     {
         if (snapshotListener == null)
@@ -297,7 +328,85 @@ public class OrderbookSimulator {
                 ob.getBestBid(), ob.getBestAsk(),
                 ob.getBestBidSize(), ob.getBestAskSize(),
                 ob.getTotalBidSize(), ob.getTotalAskSize(),
+                fairValueProcess.current(),
                 newTrades);
+    }
+
+    /**
+     * Picks, explains, processes and traces a single event. Returns false if no event was picked.
+     * Must consume the identical random sequence as the plain path in {@code runLive()}.
+     */
+    private boolean processTracedEvent()
+    {
+        EventPick pick = pickWithReason(true);
+        if (pick.event() == null)
+        {
+            logger.error("event is null. Not processing further.");
+            return false;
+        }
+
+        double bestBidBefore = ob.getBestBid();
+        double bestAskBefore = ob.getBestAsk();
+        int totalBidBefore = ob.getTotalBidSize();
+        int totalAskBefore = ob.getTotalAskSize();
+
+        fairValueProcess.step();
+        double fairValue = fairValueProcess.current();
+        double midBefore = (bestBidBefore <= Integer.MIN_VALUE || bestAskBefore >= Integer.MAX_VALUE)
+                ? fairValue : (bestBidBefore + bestAskBefore) / 2.0;
+
+        traceDecision = null;
+        traceAction = null;
+        lastProcessedEvent = pick.event();
+        int tradesBefore = ob.getMatchingEngine().getTrades().size();
+        processEvent(pick.event());
+
+        List<Trade> allTrades = ob.getMatchingEngine().getTrades();
+        List<Trade> eventTrades = new ArrayList<>(allTrades.subList(tradesBefore, allTrades.size()));
+
+        EventTrace trace = new EventTrace(eventIndex, pick.event(), pick.reason(), fairValue, midBefore,
+                traceDecision, traceAction,
+                bestBidBefore, bestAskBefore, ob.getBestBid(), ob.getBestAsk(),
+                totalBidBefore, totalAskBefore, ob.getTotalBidSize(), ob.getTotalAskSize(),
+                eventTrades);
+
+        eventIndex++;
+        traceListener.accept(trace);
+        return true;
+    }
+
+    private record EventPick(Event event, String reason) {}
+
+    /**
+     * Single implementation of the weighted event pick; the reason string is only built when
+     * requested (tracing), so plain mode pays no extra cost and both modes draw identically.
+     */
+    private EventPick pickWithReason(boolean withReason)
+    {
+        double randomValue = random.nextDouble();
+        double cumulativeProbability = 0.0;
+
+        for (Map.Entry<Event, Double> entry : eventProbabilitiesMap.entrySet()) {
+            cumulativeProbability += entry.getValue();
+            if (randomValue <= cumulativeProbability) {
+                String reason = withReason
+                        ? String.format("random %.4f fell in bucket %s (weight %.4f, cumulative %.4f)",
+                                randomValue, entry.getKey(), entry.getValue(), cumulativeProbability)
+                        : null;
+                return new EventPick(entry.getKey(), reason);
+            }
+        }
+
+        return new EventPick(null, withReason ? "no bucket matched" : null);
+    }
+
+    private static String fmtPrice(double price)
+    {
+        if (price <= Integer.MIN_VALUE || price >= Integer.MAX_VALUE)
+        {
+            return "--";
+        }
+        return String.format("%.2f", price);
     }
 
     private void processEvent(Event event)
@@ -341,8 +450,22 @@ public class OrderbookSimulator {
 
     private void processPassiveBuy()
     {
-        double price = flowGenerator.passiveOrderPrice(Side.BUY);
+        double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.PriceDecision d = flowGenerator.passiveOrderPriceWithReason(Side.BUY);
+            price = d.price();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.passiveOrderPrice(Side.BUY);
+        }
         int volume = generateVolume(true, false);
+        if (traceEnabled)
+        {
+            traceAction = String.format("add limit BUY %d @ %s", volume, fmtPrice(price));
+        }
 
         logger.debug("New event: PASSIVE_BUY - creating new order with price: {}, qty: {}", price, volume);
         ob.addOrder(new Order(0, Side.BUY, volume, price));
@@ -350,8 +473,22 @@ public class OrderbookSimulator {
 
     private void processPassiveSell()
     {
-        double price = flowGenerator.passiveOrderPrice(Side.SELL);
+        double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.PriceDecision d = flowGenerator.passiveOrderPriceWithReason(Side.SELL);
+            price = d.price();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.passiveOrderPrice(Side.SELL);
+        }
         int volume = generateVolume(false, false);
+        if (traceEnabled)
+        {
+            traceAction = String.format("add limit SELL %d @ %s", volume, fmtPrice(price));
+        }
 
         logger.debug("New event: PASSIVE_SELL - creating new order with price: {}, qty: {}", price, volume);
         ob.addOrder(new Order(0, Side.SELL, volume, price));
@@ -359,7 +496,17 @@ public class OrderbookSimulator {
 
     private void processAggressiveEvent()
     {
-        Side side = flowGenerator.aggressiveSide();
+        Side side;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.SideDecision d = flowGenerator.aggressiveSideWithReason();
+            side = d.side();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            side = flowGenerator.aggressiveSide();
+        }
         if (side == Side.BUY)
         {
             processAggressiveBuy();
@@ -373,9 +520,13 @@ public class OrderbookSimulator {
     private void processAggressiveBuy()
     {
         int volume = generateVolume(true, true);
-        if (random.nextDouble() > 0.5)
+        boolean isMarket = random.nextDouble() > 0.5;
+        if (isMarket)
         {
-            // market order
+            if (traceEnabled)
+            {
+                traceAction = String.format("market BUY %d", volume);
+            }
             logger.debug("New event: AGGRESSIVE_BUY (market) - volume: {}", volume);
             ob.addOrder(new Order(0, Side.BUY, volume, null));
         }
@@ -383,6 +534,10 @@ public class OrderbookSimulator {
         {
             // aggressive limit order - far touch
             double price = ob.getBestAsk();
+            if (traceEnabled)
+            {
+                traceAction = String.format("limit BUY %d @ %s (far touch)", volume, fmtPrice(price));
+            }
             logger.debug("New event: AGGRESSIVE_BUY (limit) - price: {}, volume: {}", price, volume);
             ob.addOrder(new Order(0, Side.BUY, volume, price));
         }
@@ -393,9 +548,13 @@ public class OrderbookSimulator {
 //        ob.printOrderbookWithOrders();
 
         int volume = generateVolume(false, true);
-        if (random.nextDouble() > 0.5)
+        boolean isMarket = random.nextDouble() > 0.5;
+        if (isMarket)
         {
-            // market order
+            if (traceEnabled)
+            {
+                traceAction = String.format("market SELL %d", volume);
+            }
             logger.debug("New event: AGGRESSIVE_SELL (market) - volume: {}", volume);
             ob.addOrder(new Order(0, Side.SELL, volume, null));
         }
@@ -403,6 +562,10 @@ public class OrderbookSimulator {
         {
             // aggressive limit order - far touch
             double price = ob.getBestBid();
+            if (traceEnabled)
+            {
+                traceAction = String.format("limit SELL %d @ %s (far touch)", volume, fmtPrice(price));
+            }
             logger.debug("New event: AGGRESSIVE_SELL (limit) - price: {}, volume: {}", price, volume);
             ob.addOrder(new Order(0, Side.SELL, volume, price));
         }
@@ -410,19 +573,39 @@ public class OrderbookSimulator {
 
     private void processModBuy()
     {
-        Double price = flowGenerator.staleLevelOn(Side.BUY);
+        Double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.LevelDecision d = flowGenerator.staleLevelWithReason(Side.BUY);
+            price = d.level();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.staleLevelOn(Side.BUY);
+        }
         if (price == null || ob.getBuyOrderIds().get(price) == null || ob.getBuyOrderIds().get(price).isEmpty())
         {
+            if (traceEnabled)
+            {
+                traceAction = "no buy levels to modify - skipped";
+            }
             logger.debug("MOD_BUY - no order levels to mod. Skipping.");
             return;
         }
 
         int buyOrderIdToMod = ob.getBuyOrderIds().get(price).chooseRandomItem();
+        Order orderToMod = ob.getOrderMap().get(buyOrderIdToMod);
 
         if (random.nextDouble() > 0.5)
         {
             // mod qty
             int newQty = generateRandomNumber(1, 100);
+            if (traceEnabled)
+            {
+                traceAction = String.format("mod qty BUY #%d @ %s: %d -> %d",
+                        buyOrderIdToMod, fmtPrice(price), orderToMod.getCurrentQuantity(), newQty);
+            }
 
             logger.debug("New event: MOD_BUY - going to mod orderID: {}, qty from {} to {}",
                     buyOrderIdToMod, ob.getOrderMap().get(buyOrderIdToMod).getCurrentQuantity(), newQty);
@@ -431,7 +614,19 @@ public class OrderbookSimulator {
         else
         {
             // mod price: reprice toward fair value
-            double newPrice = flowGenerator.modPrice(Side.BUY);
+            double newPrice;
+            if (traceEnabled)
+            {
+                OrderFlowGenerator.PriceDecision d = flowGenerator.modPriceWithReason(Side.BUY);
+                newPrice = d.price();
+                traceDecision += " | " + d.reason();
+                traceAction = String.format("reprice BUY #%d: %s -> %s",
+                        buyOrderIdToMod, fmtPrice(price), fmtPrice(newPrice));
+            }
+            else
+            {
+                newPrice = flowGenerator.modPrice(Side.BUY);
+            }
             logger.debug("New event: MOD_BUY - going to mod orderID: {} price to {}", buyOrderIdToMod, newPrice);
             ob.modifyOrderPrice(buyOrderIdToMod, newPrice);
         }
@@ -439,19 +634,39 @@ public class OrderbookSimulator {
 
     private void processModSell()
     {
-        Double price = flowGenerator.staleLevelOn(Side.SELL);
+        Double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.LevelDecision d = flowGenerator.staleLevelWithReason(Side.SELL);
+            price = d.level();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.staleLevelOn(Side.SELL);
+        }
         if (price == null || ob.getSellOrderIds().get(price) == null || ob.getSellOrderIds().get(price).isEmpty())
         {
+            if (traceEnabled)
+            {
+                traceAction = "no sell levels to modify - skipped";
+            }
             logger.debug("MOD_SELL - no order levels to mod. Skipping.");
             return;
         }
 
         int sellOrderIdToMod = ob.getSellOrderIds().get(price).chooseRandomItem();
+        Order orderToMod = ob.getOrderMap().get(sellOrderIdToMod);
 
         if (random.nextDouble() > 0.5)
         {
             // mod qty
             int newQty = generateRandomNumber(1, 100);
+            if (traceEnabled)
+            {
+                traceAction = String.format("mod qty SELL #%d @ %s: %d -> %d",
+                        sellOrderIdToMod, fmtPrice(price), orderToMod.getCurrentQuantity(), newQty);
+            }
             logger.debug("New event: MOD_SELL - going to mod orderID: {}, qty from {} to {}",
                     sellOrderIdToMod, ob.getOrderMap().get(sellOrderIdToMod).getCurrentQuantity(), newQty);
             ob.modifyOrderQty(sellOrderIdToMod, newQty);
@@ -459,7 +674,19 @@ public class OrderbookSimulator {
         else
         {
             // mod price: reprice toward fair value
-            double newPrice = flowGenerator.modPrice(Side.SELL);
+            double newPrice;
+            if (traceEnabled)
+            {
+                OrderFlowGenerator.PriceDecision d = flowGenerator.modPriceWithReason(Side.SELL);
+                newPrice = d.price();
+                traceDecision += " | " + d.reason();
+                traceAction = String.format("reprice SELL #%d: %s -> %s",
+                        sellOrderIdToMod, fmtPrice(price), fmtPrice(newPrice));
+            }
+            else
+            {
+                newPrice = flowGenerator.modPrice(Side.SELL);
+            }
             logger.debug("New event: MOD_SELL - going to mod orderID: {} price to {}", sellOrderIdToMod, newPrice);
             ob.modifyOrderPrice(sellOrderIdToMod, newPrice);
         }
@@ -467,28 +694,68 @@ public class OrderbookSimulator {
 
     private void processCancelBuy()
     {
-        Double price = flowGenerator.staleLevelOn(Side.BUY);
+        Double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.LevelDecision d = flowGenerator.staleLevelWithReason(Side.BUY);
+            price = d.level();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.staleLevelOn(Side.BUY);
+        }
         if (price == null || ob.getBuyOrderIds().get(price) == null || ob.getBuyOrderIds().get(price).isEmpty())
         {
+            if (traceEnabled)
+            {
+                traceAction = "no buy levels to cancel - skipped";
+            }
             logger.debug("CANCEL_BUY - price level does not exist yet or there are no orders on that price level. Skipping.");
             return;
         }
 
         int buyOrderIdToCancel = ob.getBuyOrderIds().get(price).chooseRandomItem();
+        Order orderToCancel = ob.getOrderMap().get(buyOrderIdToCancel);
+        if (traceEnabled)
+        {
+            traceAction = String.format("cancel BUY #%d: qty %d @ %s",
+                    buyOrderIdToCancel, orderToCancel.getCurrentQuantity(), fmtPrice(price));
+        }
         logger.debug("CANCEL_BUY - going to cancel orderID: {}", buyOrderIdToCancel);
         ob.removeOrder(buyOrderIdToCancel, false);
     }
 
     private void processCancelSell()
     {
-        Double price = flowGenerator.staleLevelOn(Side.SELL);
+        Double price;
+        if (traceEnabled)
+        {
+            OrderFlowGenerator.LevelDecision d = flowGenerator.staleLevelWithReason(Side.SELL);
+            price = d.level();
+            traceDecision = d.reason();
+        }
+        else
+        {
+            price = flowGenerator.staleLevelOn(Side.SELL);
+        }
         if (price == null || ob.getSellOrderIds().get(price) == null || ob.getSellOrderIds().get(price).isEmpty())
         {
+            if (traceEnabled)
+            {
+                traceAction = "no sell levels to cancel - skipped";
+            }
             logger.debug("CANCEL_SELL - price level does not exist yet or there are no orders on that price level. Skipping.");
             return;
         }
 
         int sellOrderIdToCancel = ob.getSellOrderIds().get(price).chooseRandomItem();
+        Order orderToCancel = ob.getOrderMap().get(sellOrderIdToCancel);
+        if (traceEnabled)
+        {
+            traceAction = String.format("cancel SELL #%d: qty %d @ %s",
+                    sellOrderIdToCancel, orderToCancel.getCurrentQuantity(), fmtPrice(price));
+        }
         logger.debug("CANCEL_SELL - going to cancel orderID: {}", sellOrderIdToCancel);
         ob.removeOrder(sellOrderIdToCancel, false);
     }
@@ -518,17 +785,7 @@ public class OrderbookSimulator {
 
     private Event pickEvent(Map<Event, Double> eventProbabilitiesMap)
     {
-        double randomValue = random.nextDouble();
-        double cumulativeProbability = 0.0;
-
-        for (Map.Entry<Event, Double> entry : eventProbabilitiesMap.entrySet()) {
-            cumulativeProbability += entry.getValue();
-            if (randomValue <= cumulativeProbability) {
-                return entry.getKey();
-            }
-        }
-
-        return null;
+        return pickWithReason(false).event();
     }
 
     public int generateRandomNumber(int min, int max) {

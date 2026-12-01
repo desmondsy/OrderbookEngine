@@ -27,6 +27,7 @@ public class BookSnapshot {
     private final int bestAskSize;
     private final int totalBidSize;
     private final int totalAskSize;
+    private final double fairValue;
 
     // trades that occurred since the previous snapshot (stamped with this snapshot's eventIndex)
     private final List<Trade> newTrades;
@@ -37,7 +38,7 @@ public class BookSnapshot {
                         double bestBid, double bestAsk,
                         int bestBidSize, int bestAskSize,
                         int totalBidSize, int totalAskSize,
-                        List<Trade> newTrades) {
+                        double fairValue, List<Trade> newTrades) {
         this.eventIndex = eventIndex;
         this.lastEvent = lastEvent;
         this.bidPrices = bidPrices;
@@ -50,6 +51,7 @@ public class BookSnapshot {
         this.bestAskSize = bestAskSize;
         this.totalBidSize = totalBidSize;
         this.totalAskSize = totalAskSize;
+        this.fairValue = fairValue;
         this.newTrades = newTrades;
     }
 }

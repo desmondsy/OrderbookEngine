@@ -104,4 +104,44 @@ public class OrderFlowGeneratorTest {
         OrderFlowGenerator generator = new OrderFlowGenerator(createBook(random), fairValue, 0.01, 0.02, 0.01, 0.15, random);
         Assertions.assertNull(generator.staleLevelOn(Side.BUY));
     }
+
+    @Test
+    public void testWithReasonVariantsMatchPlainOutcomes()
+    {
+        // the traced and plain paths must consume the identical random sequence
+        Random randomA = new Random(21);
+        Random randomB = new Random(21);
+        FairValueProcess fairA = new FairValueProcess(100.0, 0.0, 0.0, randomA);
+        FairValueProcess fairB = new FairValueProcess(100.0, 0.0, 0.0, randomB);
+
+        Orderbook bookA = createBook(randomA);
+        Orderbook bookB = createBook(randomB);
+        bookA.addOrder(new Order(0, Side.BUY, 10, 99.9));
+        bookA.addOrder(new Order(0, Side.BUY, 10, 99.0));
+        bookA.addOrder(new Order(0, Side.SELL, 10, 100.1));
+        bookB.addOrder(new Order(0, Side.BUY, 10, 99.9));
+        bookB.addOrder(new Order(0, Side.BUY, 10, 99.0));
+        bookB.addOrder(new Order(0, Side.SELL, 10, 100.1));
+
+        OrderFlowGenerator plain = new OrderFlowGenerator(bookA, fairA, 0.01, 0.02, 0.01, 0.15, randomA);
+        OrderFlowGenerator traced = new OrderFlowGenerator(bookB, fairB, 0.01, 0.02, 0.01, 0.15, randomB);
+
+        for (int i = 0; i < 1000; i++)
+        {
+            Assertions.assertEquals(plain.passiveOrderPrice(Side.BUY),
+                    traced.passiveOrderPriceWithReason(Side.BUY).price(), 0.0);
+            Assertions.assertEquals(plain.passiveOrderPrice(Side.SELL),
+                    traced.passiveOrderPriceWithReason(Side.SELL).price(), 0.0);
+            Assertions.assertEquals(plain.aggressiveSide(),
+                    traced.aggressiveSideWithReason().side());
+            Assertions.assertEquals(plain.staleLevelOn(Side.BUY),
+                    traced.staleLevelWithReason(Side.BUY).level());
+            Assertions.assertEquals(plain.staleLevelOn(Side.SELL),
+                    traced.staleLevelWithReason(Side.SELL).level());
+        }
+
+        Assertions.assertFalse(traced.passiveOrderPriceWithReason(Side.BUY).reason().isEmpty());
+        Assertions.assertFalse(traced.aggressiveSideWithReason().reason().isEmpty());
+        Assertions.assertFalse(traced.staleLevelWithReason(Side.SELL).reason().isEmpty());
+    }
 }

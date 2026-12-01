@@ -34,10 +34,13 @@ Build gotchas (from migration history, still relevant):
 | `Orders` | `Order`, `Limit`, `Trade`, `Side`, `ORDER_TYPE` | `Trade` has `side/price/volume/makerId/takerId` — usable for desk fill attribution. |
 | `MatchingEngine` | `IOrderMatcher`, `AbstractOrderMatcher`, 3 matchers, factory | `AbstractOrderMatcher` accumulates `final List<Trade> trades` (currently no getter — plan adds one). |
 | `Simulation` | `RunSimulation` (main), `OrderbookSimulator`, `Event`, `EventProbabilitiesLoader`, `SimulationConfig` | Event loop = the hook point for the CRB desk. |
+| `UI` | `OrderbookUI`, `DepthLadderPanel`, `PriceChartPanel` | Swing visualization of live sims (added 2026-10-01). See `plans/orderbook_sim_gui.md`. |
+| `Simulation` (new classes) | `BookSnapshot`, `BookSnapshotListener` | Immutable book snapshots emitted by `OrderbookSimulator.runLive()` for UI consumption. |
 
 Key facts:
 - Event probabilities come from a `LinkedHashMap` (determinism fix, 2026-09-08) — same seed = same run.
 - `RunSimulation` **does** use the seed arg on disk (`new Random(seed)`) as of 2026-09-21. (An older note claiming it ignores the seed is stale.)
+- `AbstractOrderMatcher` has a class-level `@Getter`, so `getTrades()` already exists (older notes saying a getter is missing are stale).
 - Market orders deplete multiple levels; aggressive limit orders only hit the far touch.
 - `OrderbookSimulator.initializeOrderbook()` builds the book with passive orders (no matching); then `simulateEvents()` runs the weighted event loop.
 
