@@ -6,7 +6,7 @@ If you are an AI session or developer picking this repo up: read this first, the
 
 ## 1. What this project is
 
-Java 17 Gradle project: a limit order book (LOB) + matching engine + orderbook simulator.
+Java 25 Gradle project: a limit order book (LOB) + matching engine + orderbook simulator.
 - Core: `Orderbook` (TreeSet of limits per side, doubly-linked orders per limit, O(1) BBO access)
 - Matching: price-time, pro-rata, pro-rata-with-top (`MatchingEngine` package)
 - Simulator: weighted random events (PASSIVE/AGGRESSIVE/MOD/CANCEL x BUY/SELL) hitting the book
@@ -23,7 +23,7 @@ Java 17 Gradle project: a limit order book (LOB) + matching engine + orderbook s
 Build gotchas (from migration history, still relevant):
 - Kotlin DSL toolchain `languageVersion` must use `.set(...)`, not `=` (broken on Gradle < 8.2 syntax).
 - Gradle 9 requires `junit-platform-launcher` explicitly in `testRuntimeOnly`.
-- Java 17 toolchain; local JDK at `~/.jdks/openjdk-17`.
+- Java 25 toolchain (upgraded from 17, 2026-12-05). Windows: Oracle JDK 25 in `C:\Program Files\Java\jdk-25` (auto-detected via registry). Gradle daemon may still run on the JDK 17 at `~/.jdks/openjdk-17` — that's fine, compilation uses the 25 toolchain. Other machines need a JDK 25 installed (no toolchain auto-download configured).
 - `target/` is legacy Maven output, ignored. IntelliJ should be synced as a Gradle project.
 
 ## 3. Architecture map
