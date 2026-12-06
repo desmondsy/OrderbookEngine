@@ -37,3 +37,12 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### Benchmark / profiling artifacts ###
+logs/
+*.jfr
+*.hprof
+gc*.log
+hs_err_pid*.log
+replay_pid*.log
+bench/out/
