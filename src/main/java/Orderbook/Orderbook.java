@@ -21,6 +21,7 @@ public class Orderbook {
     @Getter private double bestAsk = Integer.MAX_VALUE;
     @Getter @Setter private int totalAskSize = 0;
     @Getter @Setter private int totalBidSize = 0;
+    @Getter @Setter private boolean orderBookLoggingEnabled = true; // per-event BBO/volume logging
 
     @Getter private HashMap<Double, ListMap<Integer>> buyOrderIds = new HashMap<>();
     @Getter private HashMap<Double, ListMap<Integer>> sellOrderIds = new HashMap<>();
@@ -460,6 +461,13 @@ public class Orderbook {
 
     private void orderBookStateLog()
     {
+        // Keep the hot path allocation-free when logging is disabled or debug is off:
+        // the probe Limits below are allocated before Log4j2 can discard the message.
+        if (!orderBookLoggingEnabled || !logger.isDebugEnabled())
+        {
+            return;
+        }
+
         Limit bestBidLimit = treeSetTryGetValue(bidLimits, new Limit(bestBid));
         Limit bestAskLimit = treeSetTryGetValue(askLimits, new Limit(bestAsk));
         if (bestBidLimit != null && bestAskLimit != null)

@@ -50,6 +50,7 @@ public class OrderbookSimulator {
     public OrderbookSimulator(Orderbook ob, SimulationConfig simulationConfig, Random random)
     {
         this.ob = ob;
+        this.ob.setOrderBookLoggingEnabled(simulationConfig.isOrderBookLoggingEnabled());
         this.MATCHING_ENGINE = simulationConfig.getMatchingEngine();
         this.INIT_ITERATIONS = simulationConfig.getInitIterations();
         this.ITERATIONS = simulationConfig.getIterations();

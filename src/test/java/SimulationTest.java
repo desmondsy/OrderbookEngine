@@ -14,8 +14,10 @@ public class SimulationTest {
     {
         Random random = new Random(345);
         SimulationConfig simulationConfig = new SimulationConfig("simulationConfig-test.properties"); // files in src/resources/test take precedence
+        Assertions.assertFalse(simulationConfig.isOrderBookLoggingEnabled());
         Orderbook ob = new Orderbook(OrderMatcherFactory.createOrderMatcher(simulationConfig.getMatchingEngine()), random);
         OrderbookSimulator simulator = new OrderbookSimulator(ob, simulationConfig, random);
+        Assertions.assertFalse(ob.isOrderBookLoggingEnabled());
 
         simulator.run();
 

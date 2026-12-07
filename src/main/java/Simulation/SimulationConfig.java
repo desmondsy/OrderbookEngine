@@ -20,6 +20,7 @@ public class SimulationConfig {
     private double makerPlacementNoise;
     private double proRataFarTouchMinMultiplier; // pro rata order size has to be at least % of far touch
     private double proRataFarTouchMaxMultiplier;
+    private boolean orderBookLoggingEnabled; // per-event BBO/volume logging on the orderbook hot path
 
     public SimulationConfig(String propertiesFilePath) {
         Properties properties = loadProperties(propertiesFilePath);
@@ -55,6 +56,8 @@ public class SimulationConfig {
         this.makerPlacementNoise = Double.parseDouble(properties.getProperty("MAKER_PLACEMENT_NOISE"));
         this.proRataFarTouchMinMultiplier = Double.parseDouble(properties.getProperty("PRORATA_FAR_TOUCH_MIN_MULTIPLIER"));
         this.proRataFarTouchMaxMultiplier = Double.parseDouble(properties.getProperty("PRORATA_FAR_TOUCH_MAX_MULTIPLIER"));
+        this.orderBookLoggingEnabled = Boolean.parseBoolean(
+                properties.getProperty("ORDERBOOK_LOGGING_ENABLED", "true"));
     }
 
     private void validateConfig() {
